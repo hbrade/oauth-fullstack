@@ -1,7 +1,8 @@
 import express from 'express'
 import cors from 'cors'
 import dotenv from 'dotenv'
-import { auth } from 'express-oauth2-jwt-bearer'
+import { auth as jwtAuth } from 'express-oauth2-jwt-bearer'
+import { auth as oidcAuth } from 'express-openid-connect'
 import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import { z } from 'zod'
@@ -57,7 +58,7 @@ const strictLimiter = rateLimit({
 
 app.use(globalLimiter)
 
-const checkJwt = auth({
+const checkJwt = jwtAuth({
   audience: process.env.AUTH0_AUDIENCE,
   issuerBaseURL: `https://${process.env.AUTH0_DOMAIN}`,
 })
@@ -99,6 +100,23 @@ function validate(schema) {
     next()
   }
 }
+
+app.use(
+  oidcAuth({
+    authRequired: false, // SPA darf auch ohne Login laden
+    auth0Logout: true,
+    secret: process.env.SESSION_SECRET, // Cookie-Verschlüsselung
+    baseURL: process.env.BASE_URL,
+    clientID: process.env.AUTH0_CLIENT_ID,
+    clientSecret: process.env.AUTH0_CLIENT_SECRET, // ← confidential!
+    issuerBaseURL: `https://${process.env.AUTH0_DOMAIN}`,
+    authorizationParams: {
+      response_type: 'code', // Authorization Code Flow
+      audience: process.env.AUTH0_AUDIENCE, // damit ein Access Token für die API kommt
+      scope: 'openid profile email offline_access read:messages',
+    },
+  })
+)
 
 // ============================================
 // ROUTE 2: User Info (geschützt mit JWT Validierung)
@@ -167,6 +185,14 @@ app.post('/api/items', checkJwt, validate(createItemSchema), (req, res) => {
   console.log('✅ [ITEMS] validiert:', item)
   res.status(201).json({ created: item })
 })
+
+app.get('/profile', (req, res) => {
+  res.json(req.oidc.isAuthenticated() ? req.oidc.user : { loggedIn: false })
+})
+
+app.get('/token-check', (req, res) =>
+  res.json({ hasToken: !!req.oidc.accessToken?.access_token })
+)
 
 // 404 für unbekannte Routes
 app.use((req, res) => {
