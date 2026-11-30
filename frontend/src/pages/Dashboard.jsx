@@ -1,85 +1,56 @@
 import { useState } from 'react'
-import { useAuth0 } from '@auth0/auth0-react'
-import axios from 'axios'
+import { useAuth } from '../hook/useHook.js'
+import { login } from '../lib/auth.js'
 
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'
 
 export default function Dashboard() {
-  const { user, getAccessTokenSilently, isLoading } = useAuth0()
+  const { loading, user } = useAuth()
   const [apiResult, setApiResult] = useState(null)
   const [apiError, setApiError] = useState(null)
 
-  if (isLoading) return <p>Laden...</p>
+  if (loading) return <p>Laden...</p>
 
-  const callProtectedApi = async () => {
+  const callBff = async (path) => {
     setApiResult(null)
     setApiError(null)
     try {
-      const token = await getAccessTokenSilently()
-      console.log('📤 [API] Sende Request mit Bearer Token')
-
-      const response = await axios.get(`${API_URL}/api/user`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await fetch(`${API_URL}/bff/${path}`, {
+        credentials: 'include',
       })
-
-      console.log('✅ [API] Antwort:', response.data)
-      setApiResult(response.data)
-    } catch (error) {
-      console.error('❌ [API] Error:', error.response?.data || error.message)
-      setApiError(
-        error.response?.status + ' ' + JSON.stringify(error.response?.data)
-      )
+      if (res.status === 401) {
+        login()
+        return
+      } // zuerst 401 prüfen
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(`${res.status} ${JSON.stringify(data)}`)
+      setApiResult(data)
+    } catch (e) {
+      setApiError(e.message)
     }
   }
 
-  const callWithoutToken = async () => {
+  const createTestItem = async () => {
     setApiResult(null)
     setApiError(null)
     try {
-      await axios.get(`${API_URL}/api/user`)
-    } catch (error) {
-      console.log('🔒 [API] Ohne Token abgelehnt:', error.response?.status)
-      setApiError(error.response?.status + ' (ohne Token)')
-    }
-  }
-
-  const forceRefresh = async () => {
-    setApiResult(null)
-    setApiError(null)
-    try {
-      console.log('🔄 [REFRESH] Force Refresh gestartet')
-      const token = await getAccessTokenSilently({ cacheMode: 'off' })
-      console.log(
-        '✅ [REFRESH] Neuer Access Token:',
-        token.substring(0, 30) + '...'
-      )
-      setApiResult({
-        refresh: 'erfolgreich',
-        token: token.substring(0, 30) + '...',
+      const { csrfToken } = await fetch(`${API_URL}/bff/csrf`, {
+        credentials: 'include',
+      }).then((r) => r.json())
+      const res = await fetch(`${API_URL}/bff/items`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrfToken,
+        },
+        body: JSON.stringify({ name: '', quantity: -5, category: 'food' }),
       })
-    } catch (error) {
-      console.error('❌ [REFRESH] Error:', error)
-      setApiError('Refresh fehlgeschlagen: ' + (error.error || error.message))
-    }
-  }
-
-  const callEndpoint = async (path) => {
-    setApiResult(null)
-    setApiError(null)
-    try {
-      const token = await getAccessTokenSilently()
-      console.log(`📤 [API] GET ${path}`)
-      const response = await axios.get(`${API_URL}${path}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      console.log(`✅ [API] ${path}:`, response.data)
-      setApiResult(response.data)
-    } catch (error) {
-      const status = error.response?.status
-      console.error(`❌ [API] ${path}: ${status}`, error.response?.data)
-      setApiError(
-        `${path} → ${status} ${JSON.stringify(error.response?.data || '')}`
-      )
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(`${res.status} ${JSON.stringify(data)}`)
+      setApiResult(data)
+    } catch (e) {
+      setApiError(e.message)
     }
   }
 
@@ -94,13 +65,11 @@ export default function Dashboard() {
       </p>
 
       <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-        <button onClick={callProtectedApi}>🔐 API mit Token aufrufen</button>
-        <button onClick={callWithoutToken}>🚫 API ohne Token aufrufen</button>
-        <button onClick={forceRefresh}>🔄 Force Token Refresh</button>
-        <button onClick={() => callEndpoint('/api/messages')}>
+        <button onClick={() => callBff('messages')}>
           📨 Messages (read:messages)
         </button>
-        <button onClick={() => callEndpoint('/api/admin')}>
+        <button onClick={createTestItem}>➕ Item anlegen (POST + CSRF)</button>
+        <button onClick={() => callBff('admin')}>
           🛡️ Admin (admin:access)
         </button>
       </div>

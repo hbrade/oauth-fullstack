@@ -1,48 +1,48 @@
-// frontend/src/components/AuthButton.jsx
-import { useAuth0 } from "@auth0/auth0-react";
+import { useAuth } from '../hook/useHook.js'
+import { login, logout } from '../lib/auth.js'
 
 export function AuthButton() {
-  const { loginWithRedirect, logout, isAuthenticated, user } = useAuth0();
+  const { loading, user } = useAuth()
+
+  if (loading) return null // während /auth/me lädt, nichts zeigen
 
   return (
-    <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-      {!isAuthenticated ? (
+    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+      {!user ? (
         <button
-          onClick={() => loginWithRedirect()}
+          onClick={login}
           style={{
-            padding: "8px 16px",
-            backgroundColor: "#0066cc",
-            color: "white",
-            border: "none",
-            borderRadius: "4px",
-            cursor: "pointer",
+            padding: '8px 16px',
+            backgroundColor: '#0066cc',
+            color: 'white',
+            border: 'none',
+            borderRadius: '4px',
+            cursor: 'pointer',
           }}
         >
           🔐 Login
         </button>
       ) : (
         <>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            {user?.picture && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {user.picture && (
               <img
                 src={user.picture}
                 alt={user.name}
-                style={{ width: "32px", height: "32px", borderRadius: "50%" }}
+                style={{ width: '32px', height: '32px', borderRadius: '50%' }}
               />
             )}
-            <span>{user?.name || user?.email}</span>
+            <span>{user.name || user.email}</span>
           </div>
           <button
-            onClick={() =>
-              logout({ logoutParams: { returnTo: window.location.origin } })
-            }
+            onClick={logout}
             style={{
-              padding: "8px 16px",
-              backgroundColor: "#cc0000",
-              color: "white",
-              border: "none",
-              borderRadius: "4px",
-              cursor: "pointer",
+              padding: '8px 16px',
+              backgroundColor: '#cc0000',
+              color: 'white',
+              border: 'none',
+              borderRadius: '4px',
+              cursor: 'pointer',
             }}
           >
             Logout
@@ -50,5 +50,5 @@ export function AuthButton() {
         </>
       )}
     </div>
-  );
+  )
 }

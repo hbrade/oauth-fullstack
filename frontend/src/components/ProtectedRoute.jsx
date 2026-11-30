@@ -1,19 +1,18 @@
-// frontend/src/components/ProtectedRoute.jsx
-import { useAuth0 } from "@auth0/auth0-react";
-import { Navigate } from "react-router-dom";
+import { useAuth } from '../hook/useHook.js'
+import { login } from '../lib/auth.js'
 
 export function ProtectedRoute({ children }) {
-  const { isAuthenticated, isLoading } = useAuth0();
+  const { loading, user } = useAuth()
 
-  if (isLoading) {
+  if (loading) {
     return (
-      <div style={{ padding: "20px", textAlign: "center" }}>Loading...</div>
-    );
+      <div style={{ padding: '20px', textAlign: 'center' }}>Loading...</div>
+    )
   }
 
-  if (!isAuthenticated) {
-    return <Navigate to="/" replace />;
+  if (!user) {
+    login()
+    return null
   }
-
-  return children;
+  return children
 }

@@ -2,15 +2,19 @@ import express from 'express'
 import cors from 'cors'
 import dotenv from 'dotenv'
 import { auth as jwtAuth } from 'express-oauth2-jwt-bearer'
-import { auth as oidcAuth } from 'express-openid-connect'
+import pkg from 'express-openid-connect'
+const { auth: oidcAuth, requiresAuth } = pkg
 import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import { z } from 'zod'
+import cookieParser from 'cookie-parser'
+import crypto from 'node:crypto'
 
 dotenv.config()
 
 const app = express()
 const PORT = process.env.PORT || 3001
+const API_BASE = process.env.API_BASE_URL || 'http://localhost:3001'
 
 // Middleware
 app.use(express.json())
@@ -35,6 +39,7 @@ app.use(
     credentials: true,
   })
 )
+app.use(cookieParser())
 
 // Globales Rate Limit: 100 Requests pro 15 Minuten pro IP
 const globalLimiter = rateLimit({
@@ -101,6 +106,16 @@ function validate(schema) {
   }
 }
 
+// Bei POST/DELETE prüfen: Header muss zum Cookie passen
+function checkCsrf(req, res, next) {
+  if (
+    req.cookies.csrfToken &&
+    req.get('X-CSRF-Token') === req.cookies.csrfToken
+  )
+    return next()
+  res.status(403).json({ error: 'CSRF token mismatch' })
+}
+
 app.use(
   oidcAuth({
     authRequired: false, // SPA darf auch ohne Login laden
@@ -118,9 +133,10 @@ app.use(
   })
 )
 
-// ============================================
-// ROUTE 2: User Info (geschützt mit JWT Validierung)
-// ============================================
+app.get('/', (req, res) => {
+  res.redirect(process.env.FRONTEND_URL || 'http://localhost:5173')
+})
+
 app.get('/api/user', checkJwt, (req, res) => {
   console.log('✅ [USER] Token validiert')
   console.log('   Subject (sub):', req.auth.payload.sub)
@@ -132,16 +148,18 @@ app.get('/api/user', checkJwt, (req, res) => {
   })
 })
 
-// ============================================
-// ROUTE 3: Health Check
-// ============================================
+app.get('/auth/me', (req, res) => {
+  if (req.oidc.isAuthenticated()) {
+    res.json({ loggedIn: true, user: req.oidc.user })
+  } else {
+    res.status(401).json({ loggedIn: false })
+  }
+})
+
 app.get('/api/health', (req, res) => {
   res.json({ status: 'Backend läuft auf Port ' + PORT })
 })
 
-// ============================================
-// ROUTE: Messages (braucht read:messages)
-// ============================================
 app.get(
   '/api/messages',
   checkJwt,
@@ -154,6 +172,54 @@ app.get(
     })
   }
 )
+
+// 1. CSRF-Token ausgeben (nicht-httpOnly, damit JS es lesen kann)
+app.get('/bff/csrf', requiresAuth(), (req, res) => {
+  const token = crypto.randomBytes(32).toString('hex')
+  res.cookie('csrfToken', token, { sameSite: 'lax', secure: false }) // secure:true in Prod
+  res.json({ csrfToken: token })
+})
+
+// GET: nur weiterreichen, kein Body, kein CSRF
+app.get('/bff/*splat', requiresAuth(), async (req, res, next) => {
+  try {
+    let t = req.oidc.accessToken
+    if (t.isExpired()) t = await req.oidc.accessToken.refresh()
+    const apiPath = req.path.replace(/^\/bff/, '/api')
+    const r = await fetch(`${API_BASE}${apiPath}`, {
+      headers: { Authorization: `Bearer ${t.access_token}` },
+    })
+    res
+      .status(r.status)
+      .type('application/json')
+      .send(await r.text())
+  } catch (e) {
+    next(e)
+  }
+})
+
+// POST: + checkCsrf, + Methode, + Body, + Content-Type
+app.post('/bff/*splat', requiresAuth(), checkCsrf, async (req, res, next) => {
+  try {
+    let t = req.oidc.accessToken
+    if (t.isExpired()) t = await req.oidc.accessToken.refresh()
+    const apiPath = req.path.replace(/^\/bff/, '/api')
+    const r = await fetch(`${API_BASE}${apiPath}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${t.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(req.body),
+    })
+    res
+      .status(r.status)
+      .type('application/json')
+      .send(await r.text())
+  } catch (e) {
+    next(e)
+  }
+})
 
 // ============================================
 // ROUTE: Admin (braucht admin:access)
@@ -168,14 +234,6 @@ app.get(
   }
 )
 
-// Smoke test
-app.get(
-  '/api/test403',
-  checkJwt,
-  requirePermission('does:not-exist'),
-  (req, res) => res.json({ ok: true })
-)
-
 app.get('/api/sensitive', strictLimiter, checkJwt, (req, res) => {
   res.json({ data: 'streng limitiert' })
 })
@@ -185,14 +243,6 @@ app.post('/api/items', checkJwt, validate(createItemSchema), (req, res) => {
   console.log('✅ [ITEMS] validiert:', item)
   res.status(201).json({ created: item })
 })
-
-app.get('/profile', (req, res) => {
-  res.json(req.oidc.isAuthenticated() ? req.oidc.user : { loggedIn: false })
-})
-
-app.get('/token-check', (req, res) =>
-  res.json({ hasToken: !!req.oidc.accessToken?.access_token })
-)
 
 // 404 für unbekannte Routes
 app.use((req, res) => {
