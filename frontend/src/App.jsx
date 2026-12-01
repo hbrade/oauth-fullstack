@@ -4,7 +4,6 @@ import { ProtectedRoute } from './components/ProtectedRoute'
 import HomePage from './pages/Home'
 import DashboardPage from './pages/Dashboard'
 import ProfilePage from './pages/Profile'
-import CallbackPage from './pages/Callback'
 import './App.css'
 
 export default function App() {
@@ -25,7 +24,6 @@ export default function App() {
 
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route path="/callback" element={<CallbackPage />} />
 
         <Route
           path="/dashboard"

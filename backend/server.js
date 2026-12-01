@@ -180,6 +180,17 @@ app.get('/bff/csrf', requiresAuth(), (req, res) => {
   res.json({ csrfToken: token })
 })
 
+// Smoke test
+// In der Console testen mit:
+// await fetch('http://localhost:3001/bff/test403', { credentials: 'include' })
+//   .then(async r => ({ status: r.status, body: await r.json() }))
+app.get(
+  '/api/test403',
+  checkJwt,
+  requirePermission('does:not-exist'),
+  (req, res) => res.json({ ok: true })
+)
+
 // GET: nur weiterreichen, kein Body, kein CSRF
 app.get('/bff/*splat', requiresAuth(), async (req, res, next) => {
   try {
